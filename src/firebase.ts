@@ -1,10 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import {
+  browserPopupRedirectResolver,
   getAuth,
-  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -112,34 +111,17 @@ void testConnection();
 export function isEmbeddedWebView(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  return /\bwv\b|Capacitor/i.test(ua) || (typeof window !== 'undefined' && 'Capacitor' in window);
-}
-
-export async function completePendingRedirectSignIn(): Promise<void> {
-  try {
-    await getRedirectResult(auth);
-  } catch (err) {
-    console.warn('Redirect sign-in check:', err);
-    throw err;
-  }
+  return (
+    /\bwv\b|Capacitor|FBAN|FBAV|Instagram|Line\//i.test(ua) ||
+    (typeof window !== 'undefined' && 'Capacitor' in window)
+  );
 }
 
 export async function signInWithGoogle() {
-  try {
-    return await signInWithPopup(auth, googleProvider);
-  } catch (error: unknown) {
-    const code =
-      typeof error === 'object' && error !== null && 'code' in error
-        ? String((error as { code?: unknown }).code)
-        : '';
-
-    // If a mobile browser blocks popups, fall back to redirect flow
-    if (code === 'auth/popup-blocked') {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-    throw error;
+  if (isEmbeddedWebView()) {
+    throw new Error('auth/webview-blocked');
   }
+  return signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
 }
 
 export function formatGoogleAuthError(error: unknown, lang: Language): string {
@@ -148,11 +130,29 @@ export function formatGoogleAuthError(error: unknown, lang: Language): string {
       ? String((error as { code?: unknown }).code)
       : '';
   const message = error instanceof Error ? error.message : String(error);
+  const lowerMessage = message.toLowerCase();
 
   if (code === 'auth/network-request-failed' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     return lang === 'bn'
       ? 'ইন্টারনেট সংযোগ নেই। গুগল লগইন করতে ইন্টারনেট চালু করুন অথবা নিচের "অফলাইনে ব্যবহার করুন" বাটনে চাপুন।'
       : 'No internet connection. Connect to the internet for Google sign-in or tap "Use Offline" below.';
+  }
+
+  if (
+    message === 'auth/webview-blocked' ||
+    code === 'auth/unauthorized-domain' ||
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    lowerMessage.includes('disallowed_useragent')
+  ) {
+    return lang === 'bn'
+      ? 'APK বা ইন-অ্যাপ WebView-তে Google লগইন অনুমোদিত নয়। এই অ্যাপে কাজ করতে নিচের "অফলাইনে ব্যবহার করুন" বাটনে চাপুন, অথবা Google Sync-এর জন্য Chrome ব্রাউজারে ওয়েব অ্যাপটি খুলুন।'
+      : 'Google sign-in is blocked inside APK/WebView browsers. Tap "Use Offline" below inside the APK, or open the web app in Chrome to sync with Google.';
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return lang === 'bn'
+      ? 'আপনার ব্রাউজার লগইন পপ-আপটি ব্লক করেছে। ব্রাউজারে Pop-ups Allow করে আবার "গুগল দিয়ে লগইন করুন" বাটনে চাপুন, অথবা নিচের অফলাইন মোড ব্যবহার করুন।'
+      : 'Your browser blocked the sign-in popup. Allow pop-ups in your browser settings and try again, or use Offline Mode below.';
   }
 
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
@@ -162,13 +162,12 @@ export function formatGoogleAuthError(error: unknown, lang: Language): string {
   }
 
   if (
-    code === 'auth/unauthorized-domain' ||
-    code === 'auth/operation-not-supported-in-this-environment' ||
-    message.toLowerCase().includes('disallowed_useragent')
+    code === 'auth/invalid-action-code' ||
+    lowerMessage.includes('requested action is invalid')
   ) {
     return lang === 'bn'
-      ? 'অ্যাপের ভেতরের WebView বা এই ডোমেইনে গুগল পপ-আপ ব্লক হয়েছে। ফোনের Chrome ব্রাউজার থেকে লগইন করুন অথবা নিচের "অফলাইনে ব্যবহার করুন" বাটন দিয়ে কাজ চালিয়ে যান।'
-      : 'Google sign-in is blocked inside this WebView or domain. Open in Chrome browser to sync, or tap "Use Offline" below.';
+      ? 'লগইন রিডাইরেক্ট লিংকটি কাজ করেনি। অনুগ্রহ করে সরাসরি Chrome ব্রাউজার থেকে "গুগল দিয়ে লগইন করুন" পপ-আপ ব্যবহার করুন অথবা অফলাইন মোডে কাজ করুন।'
+      : 'The sign-in redirect action was invalid. Please sign in using the Google popup in Chrome browser or use Offline Mode.';
   }
 
   return code ? `${code}: ${message}` : message;

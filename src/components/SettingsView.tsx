@@ -1,6 +1,7 @@
 import React from 'react';
 import type { User } from 'firebase/auth';
 import { Download, LogIn, LogOut, Moon, Printer, Sun, WifiOff } from 'lucide-react';
+import { isEmbeddedWebView } from '../firebase';
 import type { TranslationStrings } from '../i18n/translations';
 import type { Language, TallySheetDoc, ThemeMode } from '../types/ledger';
 import { buildAllSheetsCsvContent } from '../utils/ledger';
@@ -210,14 +211,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onSwitchToGoogle}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-emerald-500 inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <LogIn className="w-4 h-4" aria-hidden="true" />
-              <span>{t.switchToGoogleSync}</span>
-            </button>
+            {isEmbeddedWebView() ? (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                {lang === 'bn'
+                  ? 'APK অ্যাপের ভেতরে Google OAuth ব্লক থাকে বলে অফলাইন স্টোরেজ সক্রিয় আছে। Google ক্লাউড সিঙ্ক করতে Chrome ব্রাউজার থেকে অ্যাপটি খুলুন।'
+                  : 'Google OAuth is blocked inside APK WebViews, so offline device storage is active. Open the web app in Chrome to sync with Google.'}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onSwitchToGoogle}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-slate-900 dark:bg-emerald-600 text-white text-xs font-semibold hover:bg-slate-800 dark:hover:bg-emerald-500 inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" aria-hidden="true" />
+                <span>{t.switchToGoogleSync}</span>
+              </button>
+            )}
           </div>
         ) : null}
       </div>
