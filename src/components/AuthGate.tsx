@@ -1,6 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Moon, Sun, WifiOff } from 'lucide-react';
-import { signInWithGoogle } from '../firebase';
+import {
+  completePendingRedirectSignIn,
+  formatGoogleAuthError,
+  signInWithGoogle,
+} from '../firebase';
 import type { TranslationStrings } from '../i18n/translations';
 import type { Language, ThemeMode } from '../types/ledger';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -25,14 +29,26 @@ export const AuthGate: React.FC<AuthGateProps> = ({
   const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    let active = true;
+    completePendingRedirectSignIn().catch((err) => {
+      if (active) {
+        setErrorMsg(formatGoogleAuthError(err, lang));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [lang]);
+
   const handleGoogleLogin = async () => {
     setSigningIn(true);
     setErrorMsg(null);
     try {
       await signInWithGoogle();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setErrorMsg(msg);
+      setErrorMsg(formatGoogleAuthError(err, lang));
+    } finally {
       setSigningIn(false);
     }
   };
@@ -136,9 +152,12 @@ export const AuthGate: React.FC<AuthGateProps> = ({
           </button>
 
           {errorMsg && (
-            <p role="alert" className="text-xs text-red-700 dark:text-red-400 break-words">
-              {t.authErrorPrefix} {errorMsg}
-            </p>
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs text-red-700 dark:text-red-300 leading-relaxed break-words"
+            >
+              <strong>{t.authErrorPrefix}</strong> {errorMsg}
+            </div>
           )}
 
           {/* Offline Mode Entry for APK / No-Internet usage */}

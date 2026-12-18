@@ -2,7 +2,6 @@
   "appId": "com.brickkiln.ledger",
   "appName": "ইটভাটা লেজার",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https"
   },

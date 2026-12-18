@@ -596,7 +596,7 @@ export async function clearSheetEntries(
           updatedAt: serverTimestamp(),
         });
       }
-      await batch.commit();
+      await awaitOfflineSafe(batch.commit(), OperationType.DELETE, path);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
@@ -684,7 +684,7 @@ export async function seedEntriesIntoSheet(params: {
       totalAmount,
       updatedAt: serverTimestamp(),
     });
-    await batch.commit();
+    await awaitOfflineSafe(batch.commit(), OperationType.WRITE, path);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -764,7 +764,7 @@ export async function deleteTallySheetAndEntries(
     if (ids.length === 0) {
       const batch = writeBatch(db);
       batch.delete(doc(db, 'sheets', sheetId));
-      await batch.commit();
+      await awaitOfflineSafe(batch.commit(), OperationType.DELETE, path);
       return;
     }
 
@@ -777,7 +777,7 @@ export async function deleteTallySheetAndEntries(
       if (i + chunkSize >= ids.length) {
         batch.delete(doc(db, 'sheets', sheetId));
       }
-      await batch.commit();
+      await awaitOfflineSafe(batch.commit(), OperationType.DELETE, path);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

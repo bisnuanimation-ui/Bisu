@@ -109,6 +109,11 @@ export function App() {
   const metaSaveTimerRef = useRef<number | null>(null);
   const selectedDateRef = useRef<string>(selectedDate);
   selectedDateRef.current = selectedDate;
+  const activeSheetIdRef = useRef<string | null>(activeSheetId);
+  activeSheetIdRef.current = activeSheetId;
+  const allEntriesRef = useRef<LedgerEntry[]>(allEntries);
+  allEntriesRef.current = allEntries;
+  const pendingSheetCreateRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const t = TRANSLATIONS[lang];
 
   const isUsingOffline = !user && offlineMode;
@@ -188,7 +193,7 @@ export function App() {
       .then((defaultRate) => {
         if (!cancelled) {
           setDefaultUserRate(defaultRate);
-          setDraftRate((prev) => (activeSheetId ? prev : defaultRate));
+          setDraftRate((prev) => (activeSheetIdRef.current ? prev : defaultRate));
         }
       })
       .catch((err) => {
@@ -447,20 +452,22 @@ export function App() {
 
   const ensureActiveSheetId = async (): Promise<string | null> => {
     if (!user && !offlineMode) return null;
-    if (activeSheetId) {
-      const currentMatch = sheets.find((s) => s.id === activeSheetId);
+    const currentId = activeSheetIdRef.current;
+    if (currentId) {
+      const currentMatch = sheets.find((s) => s.id === currentId);
       if (!currentMatch || currentMatch.sheetDate === selectedDate) {
-        return activeSheetId;
+        return currentId;
       }
     }
 
-    const existingForDate = sheets.find((s) => s.sheetDate === selectedDate);
+    const targetDate = selectedDate || getTodayIsoDate();
+    const existingForDate = sheets.find((s) => s.sheetDate === targetDate);
     if (existingForDate) {
       setActiveSheetId(existingForDate.id);
+      activeSheetIdRef.current = existingForDate.id;
       return existingForDate.id;
     }
 
-    const targetDate = selectedDate || getTodayIsoDate();
     const title = currentSheetTitle.trim() || getDefaultSheetTitle(targetDate, lang);
 
     if (isUsingOffline) {
@@ -471,17 +478,34 @@ export function App() {
       });
       applyOfflineData(next);
       setActiveSheetId(sheetId);
+      activeSheetIdRef.current = sheetId;
       return sheetId;
     }
 
     if (!user) return null;
-    const createdId = await createTallySheet(user.uid, {
-      title,
-      sheetDate: targetDate,
-      ratePerThousand: currentRate,
-    });
-    setActiveSheetId(createdId);
-    return createdId;
+
+    const inflight = pendingSheetCreateRef.current.get(targetDate);
+    if (inflight) {
+      return inflight;
+    }
+
+    const createPromise = (async (): Promise<string | null> => {
+      try {
+        const createdId = await createTallySheet(user.uid, {
+          title,
+          sheetDate: targetDate,
+          ratePerThousand: currentRate,
+        });
+        setActiveSheetId(createdId);
+        activeSheetIdRef.current = createdId;
+        return createdId;
+      } finally {
+        pendingSheetCreateRef.current.delete(targetDate);
+      }
+    })();
+
+    pendingSheetCreateRef.current.set(targetDate, createPromise);
+    return createPromise;
   };
 
   const handleCreateNewSheet = async () => {
@@ -591,7 +615,9 @@ export function App() {
       if (!user) return;
       const targetSheetId = await ensureActiveSheetId();
       if (!targetSheetId) return;
-      const targetEntries = targetSheetId === activeSheetId ? sheetEntries : [];
+      const targetEntries = allEntriesRef.current.filter(
+        (e) => e.sheetId === targetSheetId && e.sheetDate === currentSheetDate
+      );
       await addLedgerEntryWithTotals({
         uid: user.uid,
         sheetId: targetSheetId,
@@ -737,12 +763,15 @@ export function App() {
       if (!user) return;
       const targetSheetId = await ensureActiveSheetId();
       if (!targetSheetId) return;
+      const targetEntries = allEntriesRef.current.filter(
+        (e) => e.sheetId === targetSheetId && e.sheetDate === currentSheetDate
+      );
       await seedEntriesIntoSheet({
         uid: user.uid,
         sheetId: targetSheetId,
         sheetDate: currentSheetDate,
         entries: samples,
-        existingSheetEntries: targetSheetId === activeSheetId ? sheetEntries : [],
+        existingSheetEntries: targetEntries,
         existingWorkers: workers,
         ratePerThousand: currentRate,
       });
@@ -885,8 +914,23 @@ export function App() {
   };
 
   const handleSwitchToGoogle = () => {
+    if (metaSaveTimerRef.current !== null) {
+      window.clearTimeout(metaSaveTimerRef.current);
+      metaSaveTimerRef.current = null;
+    }
+    setSyncError(null);
     setOfflineModeFlag(false);
     setOfflineMode(false);
+  };
+
+  const handleSignOut = () => {
+    if (metaSaveTimerRef.current !== null) {
+      window.clearTimeout(metaSaveTimerRef.current);
+      metaSaveTimerRef.current = null;
+    }
+    signOutUser().catch((err) => {
+      setSyncError(err instanceof Error ? err.message : String(err));
+    });
   };
 
   if (!authReady) {
@@ -1109,7 +1153,7 @@ export function App() {
             sheets={sheets}
             onLangChange={setLang}
             onThemeChange={setTheme}
-            onSignOut={() => void signOutUser()}
+            onSignOut={handleSignOut}
             onSwitchToGoogle={handleSwitchToGoogle}
             t={t}
           />
