@@ -105,6 +105,14 @@ export function saveOfflineWorkspace(data: OfflineWorkspaceData): void {
   }
 }
 
+export function clearOfflineWorkspace(): void {
+  try {
+    localStorage.removeItem(OFFLINE_DATA_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 function recalcSheetTotals(
   sheet: TallySheetDoc,
   entries: LedgerEntry[],

@@ -8,11 +8,13 @@ import {
 } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  waitForPendingWrites,
   type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
@@ -171,6 +173,16 @@ export function formatGoogleAuthError(error: unknown, lang: Language): string {
   }
 
   return code ? `${code}: ${message}` : message;
+}
+
+export async function flushFirestoreNetwork(): Promise<void> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+  try {
+    await enableNetwork(db);
+    await waitForPendingWrites(db);
+  } catch {
+    // Firestore will continue syncing automatically in the background
+  }
 }
 
 export async function signOutUser() {

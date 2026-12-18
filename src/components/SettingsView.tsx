@@ -1,37 +1,65 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Download, LogIn, LogOut, Moon, Printer, Sun, WifiOff } from 'lucide-react';
+import {
+  Download,
+  FileUp,
+  HardDriveDownload,
+  LogIn,
+  LogOut,
+  Moon,
+  Printer,
+  Sun,
+  WifiOff,
+} from 'lucide-react';
 import { isEmbeddedWebView } from '../firebase';
 import type { TranslationStrings } from '../i18n/translations';
-import type { Language, TallySheetDoc, ThemeMode } from '../types/ledger';
+import type {
+  Language,
+  LedgerEntry,
+  TallySheetDoc,
+  ThemeMode,
+  WorkerProfileDoc,
+} from '../types/ledger';
+import type { OfflineWorkspaceData } from '../services/localOfflineLedger';
 import { buildAllSheetsCsvContent } from '../utils/ledger';
 import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
   user: User | null;
+  isAdmin?: boolean;
   offlineMode: boolean;
   lang: Language;
   theme: ThemeMode;
   sheets: TallySheetDoc[];
+  workers: WorkerProfileDoc[];
+  entries: LedgerEntry[];
   onLangChange: (lang: Language) => void;
   onThemeChange: (theme: ThemeMode) => void;
   onSignOut: () => void;
   onSwitchToGoogle: () => void;
+  onRestoreBackup: (data: OfflineWorkspaceData) => Promise<void>;
   t: TranslationStrings;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   user,
+  isAdmin = false,
   offlineMode,
   lang,
   theme,
   sheets,
+  workers,
+  entries,
   onLangChange,
   onThemeChange,
   onSignOut,
   onSwitchToGoogle,
+  onRestoreBackup,
   t,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
   const handleDownloadAll = () => {
     if (sheets.length === 0) return;
     const csv = buildAllSheetsCsvContent(sheets, lang);
@@ -44,6 +72,61 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportJsonBackup = () => {
+    if (sheets.length === 0 && workers.length === 0 && entries.length === 0) return;
+    const payload = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      sheets,
+      workers,
+      entries,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `brick-kiln-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleBackupFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<OfflineWorkspaceData>;
+      const validSheets = Array.isArray(parsed.sheets) ? parsed.sheets : [];
+      const validWorkers = Array.isArray(parsed.workers) ? parsed.workers : [];
+      const validEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
+      if (validSheets.length === 0 && validWorkers.length === 0 && validEntries.length === 0) {
+        setBackupNotice(
+          lang === 'bn' ? 'ফাইলটিতে কোনো শিট বা হিসাব পাওয়া যায়নি।' : 'No ledger data found in file.'
+        );
+        return;
+      }
+      await onRestoreBackup({
+        sheets: validSheets,
+        workers: validWorkers,
+        entries: validEntries,
+      });
+      setBackupNotice(
+        lang === 'bn'
+          ? `${validSheets.length}টি শিট সফলভাবে লোড হয়েছে।`
+          : `Restored ${validSheets.length} sheets.`
+      );
+    } catch {
+      setBackupNotice(
+        lang === 'bn' ? 'সঠিক ব্যাকআপ JSON ফাইল বাছাই করুন।' : 'Invalid JSON backup file.'
+      );
+    }
   };
 
   return (
@@ -130,7 +213,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </div>
 
-      {/* Print, Export & PWA Install Tools */}
+      {/* Print, Export, Backup & PWA Install Tools */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 space-y-3 transition-colors">
         <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
           {t.toolsLabel}
@@ -154,7 +237,39 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <Download className="w-4 h-4" aria-hidden="true" />
             <span>{t.downloadAllCsv}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={handleExportJsonBackup}
+            disabled={sheets.length === 0 && workers.length === 0}
+            className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <HardDriveDownload className="w-4 h-4" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'ব্যাকআপ সেভ (JSON)' : 'Save Backup (JSON)'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <FileUp className="w-4 h-4" aria-hidden="true" />
+            <span>{lang === 'bn' ? 'ব্যাকআপ লোড (JSON)' : 'Restore Backup'}</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleBackupFileSelected(e)}
+            className="hidden"
+          />
         </div>
+
+        {backupNotice && (
+          <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+            {backupNotice}
+          </p>
+        )}
 
         <PWAInstallButton lang={lang} fullWidth />
       </div>
@@ -182,6 +297,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                   {user.email}
+                </div>
+                <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mt-0.5">
+                  {isAdmin
+                    ? lang === 'bn'
+                      ? 'Google ভেরিফাইড · অ্যাডমিন অ্যাকাউন্ট'
+                      : 'Google Verified · Admin Account'
+                    : lang === 'bn'
+                      ? 'Google ভেরিফাইড ক্লাউড সিঙ্ক'
+                      : 'Google Verified Cloud Sync'}
                 </div>
               </div>
             </div>

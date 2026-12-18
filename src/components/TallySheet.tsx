@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Pencil, Search, Trash2, X } from 'lucide-react';
+import { Check, Copy, Download, FileText, Pencil, Search, Trash2, X } from 'lucide-react';
 import type { CalculatedEntry, Language } from '../types/ledger';
 import type { TranslationStrings } from '../i18n/translations';
 import {
@@ -9,9 +9,12 @@ import {
   formatCleanNumber,
   formatPlainTextLedger,
   formatSheetDateParts,
+  getDefaultSheetTitle,
+  getTodayIsoDate,
   normalizeNumericInput,
   parsePositiveNumber,
 } from '../utils/ledger';
+import { generateSheetPdfReport } from '../utils/pdfReport';
 
 interface TallySheetProps {
   entries: CalculatedEntry[];
@@ -59,6 +62,7 @@ export const TallySheet: React.FC<TallySheetProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const isFiltered = searchQuery.trim().length > 0;
   const activeDateShort = sheetDate
@@ -144,6 +148,31 @@ export const TallySheet: React.FC<TallySheetProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportPdf = async () => {
+    if (entries.length === 0 || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      const effectiveDate = sheetDate || getTodayIsoDate();
+      const effectiveTitle = sheetTitle || getDefaultSheetTitle(effectiveDate, lang);
+      const res = await generateSheetPdfReport({
+        sheetTitle: effectiveTitle,
+        sheetDate: effectiveDate,
+        rate,
+        entries,
+        lang,
+      });
+      const link = document.createElement('a');
+      link.href = res.url;
+      link.download = res.filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(res.url), 1500);
+    } finally {
+      setExportingPdf(false);
+    }
   };
 
   const handleConfirmClear = () => {
@@ -235,6 +264,16 @@ export const TallySheet: React.FC<TallySheetProps> = ({
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{t.exportCsv}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={exportingPdf}
+                className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 hover:text-slate-900 dark:hover:text-white disabled:opacity-50 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{t.exportPdf}</span>
               </button>
             </>
           )}

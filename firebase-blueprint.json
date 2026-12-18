@@ -282,24 +282,62 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AdminAccount": {
+      "title": "AdminAccount",
+      "description": "Delegated admin record granting global read access across ledger collections.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the granted admin.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Optional email note for the admin account.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "addedBy": {
+          "type": "string",
+          "description": "UID of the admin who granted access.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "addedBy", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Private user profile and default rate per 1,000 bricks, accessible only by the authenticated owner."
+      "description": "Private user profile and default rate per 1,000 bricks, accessible by the authenticated owner or verified admin."
     },
     "/sheets/{sheetId}": {
       "schema": { "$ref": "#/entities/TallySheet" },
-      "description": "Dated brick kiln tally sheets owned by individual authenticated Google users."
+      "description": "Dated brick kiln tally sheets owned by individual authenticated Google users and inspectable by verified admins."
     },
     "/workers/{workerId}": {
       "schema": { "$ref": "#/entities/WorkerProfile" },
-      "description": "Worker/party biodata profiles owned by individual authenticated Google users."
+      "description": "Worker/party biodata profiles owned by individual authenticated Google users and inspectable by verified admins."
     },
     "/entries/{entryId}": {
       "schema": { "$ref": "#/entities/LedgerEntry" },
-      "description": "All Pati x Line ledger entries indexed by ownerId, sheetId, and workerKey for both daily sheets and worker monthly/weekly files."
+      "description": "All Pati x Line ledger entries indexed by ownerId, sheetId, and workerKey, inspectable by verified admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminAccount" },
+      "description": "Admin role registry managed by the bootstrapped project admin."
     }
   }
 }

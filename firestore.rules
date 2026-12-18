@@ -34,6 +34,13 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == ownerId;
     }
 
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'animationbisnu34@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     // -------------------------------------------------------------------------
     // Validation Blueprints (Pure static checks, no resource/diff calls)
     // -------------------------------------------------------------------------
@@ -164,17 +171,47 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAdminAccount(data, adminUid) {
+      return data.keys().hasAll(['uid', 'addedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == adminUid
+        && (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 254))
+        && data.addedBy is string
+        && isValidId(data.addedBy)
+        && data.addedBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
     function isSheetOwner(sheetId) {
       return exists(/databases/$(database)/documents/sheets/$(sheetId))
         && get(/databases/$(database)/documents/sheets/$(sheetId)).data.ownerId == request.auth.uid;
     }
 
     // -------------------------------------------------------------------------
-    // /users/{userId} - Isolated Private User Profile
+    // /admins/{adminUid} - Verified Admin Role Registry
+    // -------------------------------------------------------------------------
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(adminUid)
+        && isValidAdminAccount(incoming(), adminUid)
+        && incoming().createdAt == request.time
+        && isAdmin();
+
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // /users/{userId} - Private User Profile (Owner or Admin)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
       allow create: if isVerifiedUser()
         && isValidId(userId)
@@ -201,8 +238,8 @@ service cloud.firestore {
     // /sheets/{sheetId} - Dated Brick Kiln Tally Sheets
     // -------------------------------------------------------------------------
     match /sheets/{sheetId} {
-      allow get: if isValidId(sheetId) && isOwner(resource.data.ownerId);
-      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow get: if isValidId(sheetId) && (isOwner(resource.data.ownerId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerId == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(sheetId)
@@ -230,15 +267,15 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isValidId(sheetId) && isOwner(resource.data.ownerId);
+      allow delete: if isValidId(sheetId) && (isOwner(resource.data.ownerId) || isAdmin());
     }
 
     // -------------------------------------------------------------------------
     // /workers/{workerId} - Dedicated Worker Profiles & Biodata
     // -------------------------------------------------------------------------
     match /workers/{workerId} {
-      allow get: if isValidId(workerId) && isOwner(resource.data.ownerId);
-      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow get: if isValidId(workerId) && (isOwner(resource.data.ownerId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerId == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(workerId)
@@ -259,15 +296,15 @@ service cloud.firestore {
           'name', 'phone', 'address', 'roleNote', 'lastSheetDate', 'updatedAt'
         ]);
 
-      allow delete: if isValidId(workerId) && isOwner(resource.data.ownerId);
+      allow delete: if isValidId(workerId) && (isOwner(resource.data.ownerId) || isAdmin());
     }
 
     // -------------------------------------------------------------------------
     // /entries/{entryId} - All Pati x Line Entries (Sheet + Worker File Sync)
     // -------------------------------------------------------------------------
     match /entries/{entryId} {
-      allow get: if isValidId(entryId) && isOwner(resource.data.ownerId);
-      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow get: if isValidId(entryId) && (isOwner(resource.data.ownerId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.ownerId == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(entryId)
@@ -298,7 +335,7 @@ service cloud.firestore {
           ])
         );
 
-      allow delete: if isValidId(entryId) && isOwner(resource.data.ownerId);
+      allow delete: if isValidId(entryId) && (isOwner(resource.data.ownerId) || isAdmin());
     }
   }
 }

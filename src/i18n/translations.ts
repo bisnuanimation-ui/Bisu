@@ -6,6 +6,7 @@ export interface TranslationStrings {
   navDailyChart: string;
   navSheets: string;
   navProfiles: string;
+  navAdmin: string;
   navSettings: string;
   signInTitle: string;
   signInSubtitle: string;
@@ -139,6 +140,11 @@ export interface TranslationStrings {
   savePresetButton: string;
   keepNumbersToggle: string;
   tapWheelNumberHint: string;
+  adminPanelTitle: string;
+  exportPdf: string;
+  downloadMonthlyPdf: string;
+  downloadDailyPdf: string;
+  downloadPdfReadyLabel: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationStrings> = {
@@ -148,6 +154,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     navDailyChart: 'দৈনিক চার্ট',
     navSheets: 'শিটসমূহ',
     navProfiles: 'প্রোফাইল',
+    navAdmin: 'অ্যাডমিন',
     navSettings: 'সেটিংস',
     signInTitle: 'আপনার গুগল অ্যাকাউন্ট দিয়ে লগইন করুন',
     signInSubtitle:
@@ -283,6 +290,11 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     savePresetButton: '+ কোড সেভ',
     keepNumbersToggle: 'যোগ করার পর সংখ্যা রাখো',
     tapWheelNumberHint: 'চাকা ঘোরান বা মাঝের সংখ্যায় ট্যাপ করে লিখুন',
+    adminPanelTitle: 'অ্যাডমিন প্যানেল ও সকল ডেটা',
+    exportPdf: 'PDF',
+    downloadMonthlyPdf: 'মাসিক লিস্ট PDF',
+    downloadDailyPdf: 'দৈনিক সব লিস্ট PDF',
+    downloadPdfReadyLabel: 'PDF ডাউনলোড লিংক তৈরি হয়েছে — সেভ করতে নিচের লিংকে ট্যাপ করুন:',
   },
   en: {
     brandTitle: 'Brick Kiln Ledger',
@@ -290,6 +302,7 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     navDailyChart: 'Daily Chart',
     navSheets: 'Sheets',
     navProfiles: 'Profiles',
+    navAdmin: 'Admin',
     navSettings: 'Settings',
     signInTitle: 'Sign in with your Google account',
     signInSubtitle:
@@ -425,5 +438,10 @@ export const TRANSLATIONS: Record<Language, TranslationStrings> = {
     savePresetButton: '+ Save Code',
     keepNumbersToggle: 'Keep numbers after adding',
     tapWheelNumberHint: 'Scroll wheel or tap center number to type',
+    adminPanelTitle: 'Admin Panel & All Data',
+    exportPdf: 'PDF',
+    downloadMonthlyPdf: 'Monthly List PDF',
+    downloadDailyPdf: 'Full Daily List PDF',
+    downloadPdfReadyLabel: 'PDF download link ready — tap below to save:',
   },
 };

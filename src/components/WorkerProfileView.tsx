@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Copy, Download, Pencil, Printer, User } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, Copy, Download, FileText, Pencil, Printer, User } from 'lucide-react';
 import type { TranslationStrings } from '../i18n/translations';
 import type {
   CalculatedEntry,
@@ -19,6 +19,10 @@ import {
   getWeekBoundsIso,
   toCalculatedEntries,
 } from '../utils/ledger';
+import {
+  generateWorkerPdfReport,
+  type GeneratedPdfResult,
+} from '../utils/pdfReport';
 
 interface WorkerProfileViewProps {
   workerKey: string;
@@ -76,6 +80,11 @@ export const WorkerProfileView: React.FC<WorkerProfileViewProps> = ({
   const [savingBio, setSavingBio] = useState(false);
   const [bioSavedNotice, setBioSavedNotice] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [monthlyPdf, setMonthlyPdf] = useState<GeneratedPdfResult | null>(null);
+  const [dailyPdf, setDailyPdf] = useState<GeneratedPdfResult | null>(null);
+  const [generatingPdfMode, setGeneratingPdfMode] = useState<'monthly' | 'daily' | null>(null);
+  const monthlyUrlRef = useRef<string | null>(null);
+  const dailyUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     setBioName(workerProfile?.name || calculatedAll[0]?.name || workerKey);
@@ -98,6 +107,110 @@ export const WorkerProfileView: React.FC<WorkerProfileViewProps> = ({
       setSelectedMonth(monthlySummaries[0].monthKey);
     }
   }, [monthlySummaries, selectedMonth]);
+
+  const activeMonthKey =
+    monthlySummaries.some((m) => m.monthKey === selectedMonth)
+      ? selectedMonth
+      : monthlySummaries[0]?.monthKey || latestDate.slice(0, 7);
+
+  const monthlyEntriesForPdf = useMemo(
+    () => calculatedAll.filter((e) => e.sheetDate.startsWith(activeMonthKey)),
+    [calculatedAll, activeMonthKey]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (monthlyUrlRef.current) URL.revokeObjectURL(monthlyUrlRef.current);
+      if (dailyUrlRef.current) URL.revokeObjectURL(dailyUrlRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (calculatedAll.length === 0) {
+      if (monthlyUrlRef.current) {
+        URL.revokeObjectURL(monthlyUrlRef.current);
+        monthlyUrlRef.current = null;
+      }
+      if (dailyUrlRef.current) {
+        URL.revokeObjectURL(dailyUrlRef.current);
+        dailyUrlRef.current = null;
+      }
+      setMonthlyPdf(null);
+      setDailyPdf(null);
+      return;
+    }
+
+    const prepareLinks = async () => {
+      try {
+        const displayName = bioName || fallbackName;
+        const monthSource =
+          monthlyEntriesForPdf.length > 0 ? monthlyEntriesForPdf : calculatedAll;
+        const monthRes = await generateWorkerPdfReport({
+          mode: 'monthly',
+          workerName: displayName,
+          phone: bioPhone,
+          address: bioAddress,
+          roleNote: bioNote,
+          periodLabel: formatMonthKeyLabel(activeMonthKey, lang),
+          periodSlug: activeMonthKey,
+          entries: monthSource,
+          monthlySummaries,
+          lang,
+        });
+        if (cancelled) {
+          URL.revokeObjectURL(monthRes.url);
+          return;
+        }
+        if (monthlyUrlRef.current) URL.revokeObjectURL(monthlyUrlRef.current);
+        monthlyUrlRef.current = monthRes.url;
+        setMonthlyPdf(monthRes);
+
+        const dailyRes = await generateWorkerPdfReport({
+          mode: 'daily',
+          workerName: displayName,
+          phone: bioPhone,
+          address: bioAddress,
+          roleNote: bioNote,
+          periodLabel: t.periodAll,
+          periodSlug: 'all-days',
+          entries: calculatedAll,
+          lang,
+        });
+        if (cancelled) {
+          URL.revokeObjectURL(dailyRes.url);
+          return;
+        }
+        if (dailyUrlRef.current) URL.revokeObjectURL(dailyUrlRef.current);
+        dailyUrlRef.current = dailyRes.url;
+        setDailyPdf(dailyRes);
+      } catch {
+        // Ignore background preparation failure; explicit tap can retry
+      }
+    };
+
+    const timer = window.setTimeout(() => {
+      void prepareLinks();
+    }, 120);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    workerKey,
+    bioName,
+    fallbackName,
+    bioPhone,
+    bioAddress,
+    bioNote,
+    activeMonthKey,
+    calculatedAll,
+    monthlyEntriesForPdf,
+    monthlySummaries,
+    lang,
+    t.periodAll,
+  ]);
 
   const filteredEntries = useMemo(() => {
     if (period === 'all') return calculatedAll;
@@ -204,6 +317,59 @@ export const WorkerProfileView: React.FC<WorkerProfileViewProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const triggerPdfDownload = (res: GeneratedPdfResult) => {
+    const link = document.createElement('a');
+    link.href = res.url;
+    link.download = res.filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const handleDownloadPdf = async (mode: 'monthly' | 'daily') => {
+    if (calculatedAll.length === 0) return;
+    if (mode === 'monthly' && monthlyPdf) {
+      triggerPdfDownload(monthlyPdf);
+      return;
+    }
+    if (mode === 'daily' && dailyPdf) {
+      triggerPdfDownload(dailyPdf);
+      return;
+    }
+    setGeneratingPdfMode(mode);
+    try {
+      const displayName = bioName || fallbackName;
+      const res = await generateWorkerPdfReport({
+        mode,
+        workerName: displayName,
+        phone: bioPhone,
+        address: bioAddress,
+        roleNote: bioNote,
+        periodLabel:
+          mode === 'monthly' ? formatMonthKeyLabel(activeMonthKey, lang) : t.periodAll,
+        periodSlug: mode === 'monthly' ? activeMonthKey : 'all-days',
+        entries:
+          mode === 'monthly' && monthlyEntriesForPdf.length > 0
+            ? monthlyEntriesForPdf
+            : calculatedAll,
+        monthlySummaries: mode === 'monthly' ? monthlySummaries : undefined,
+        lang,
+      });
+      if (mode === 'monthly') {
+        if (monthlyUrlRef.current) URL.revokeObjectURL(monthlyUrlRef.current);
+        monthlyUrlRef.current = res.url;
+        setMonthlyPdf(res);
+      } else {
+        if (dailyUrlRef.current) URL.revokeObjectURL(dailyUrlRef.current);
+        dailyUrlRef.current = res.url;
+        setDailyPdf(res);
+      }
+      triggerPdfDownload(res);
+    } finally {
+      setGeneratingPdfMode(null);
+    }
   };
 
   const rowGridClass =
@@ -437,6 +603,85 @@ export const WorkerProfileView: React.FC<WorkerProfileViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Monthly & Full Daily PDF Download Links inside Profile */}
+        {calculatedAll.length > 0 && (
+          <div className="no-print mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                {t.downloadPdfReadyLabel}
+              </span>
+              {monthlySummaries.length > 0 && (
+                <select
+                  value={activeMonthKey}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                  aria-label={t.selectMonthLabel}
+                  className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:border-slate-900 dark:focus:border-emerald-500 cursor-pointer"
+                >
+                  {monthlySummaries.map((m) => (
+                    <option key={m.monthKey} value={m.monthKey}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {monthlyPdf ? (
+                <a
+                  href={monthlyPdf.url}
+                  download={monthlyPdf.filename}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/35 text-xs font-semibold text-emerald-900 dark:text-emerald-200 hover:bg-emerald-100/80 dark:hover:bg-emerald-950/60 flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+                    <span className="truncate">
+                      {t.downloadMonthlyPdf} ({formatMonthKeyLabel(activeMonthKey, lang)})
+                    </span>
+                  </span>
+                  <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPdf('monthly')}
+                  disabled={generatingPdfMode === 'monthly'}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{t.downloadMonthlyPdf}</span>
+                </button>
+              )}
+
+              {dailyPdf ? (
+                <a
+                  href={dailyPdf.url}
+                  download={dailyPdf.filename}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center justify-between gap-2 transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 shrink-0 text-slate-700 dark:text-slate-300" aria-hidden="true" />
+                    <span className="truncate">
+                      {t.downloadDailyPdf} ({t.daysCount(lifetimeDays)})
+                    </span>
+                  </span>
+                  <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadPdf('daily')}
+                  disabled={generatingPdfMode === 'daily'}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{t.downloadDailyPdf}</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Monthly Breakdown Strip (Each month's bricks & Taka for this worker) */}

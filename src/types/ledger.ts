@@ -1,7 +1,7 @@
 export type Language = 'bn' | 'en';
 export type ThemeMode = 'light' | 'dark';
 
-export type WorkspaceTab = 'chart' | 'sheets' | 'profiles' | 'settings';
+export type WorkspaceTab = 'chart' | 'sheets' | 'profiles' | 'admin' | 'settings';
 export type WorkerPeriodFilter = 'all' | 'week' | 'month';
 
 export interface TallySheetDoc {
@@ -64,4 +64,21 @@ export interface WorkerMonthlySummary {
   dayCount: number;
   totalBricks: number;
   totalAmount: number;
+}
+
+export interface UserAccountDoc {
+  uid: string;
+  email: string;
+  displayName: string;
+  photoURL?: string;
+  defaultRate: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdminAccountDoc {
+  uid: string;
+  email?: string;
+  addedBy: string;
+  createdAtMs: number;
 }

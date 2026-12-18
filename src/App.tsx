@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Moon, Sun } from 'lucide-react';
-import { auth, signOutUser } from './firebase';
+import { auth, flushFirestoreNetwork, signOutUser } from './firebase';
 import { TRANSLATIONS } from './i18n/translations';
 import type {
   CalculatedEntry,
@@ -30,6 +30,7 @@ import {
 } from './utils/ledger';
 import {
   addLedgerEntryWithTotals,
+  checkIsUserAdmin,
   clearSheetEntries,
   createTallySheet,
   deleteLedgerEntryWithTotals,
@@ -41,10 +42,12 @@ import {
   subscribeUserSheets,
   subscribeUserWorkers,
   syncDailyChartToDatabase,
+  syncOfflineWorkspaceToFirestore,
   updateLedgerEntryWithTotals,
   updateTallySheetMeta,
 } from './services/firestoreLedger';
 import {
+  clearOfflineWorkspace,
   loadOfflineDefaultRate,
   loadOfflineModeFlag,
   loadOfflineWorkspace,
@@ -64,6 +67,7 @@ import {
 } from './services/localOfflineLedger';
 import { AuthGate } from './components/AuthGate';
 import { BottomNav } from './components/BottomNav';
+import { BrandMark } from './components/BrandMark';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SheetDateHeader } from './components/SheetDateHeader';
 import { RateSettingBar } from './components/RateSettingBar';
@@ -73,6 +77,7 @@ import { DailyPlateChartSection } from './components/DailyPlateChartSection';
 import { SheetsTabView } from './components/SheetsTabView';
 import { WorkersDirectory } from './components/WorkersDirectory';
 import { WorkerProfileView } from './components/WorkerProfileView';
+import { AdminPanelView } from './components/AdminPanelView';
 import { SettingsView } from './components/SettingsView';
 
 export function App() {
@@ -80,6 +85,7 @@ export function App() {
   const [theme, setTheme] = useState<ThemeMode>(() => loadInitialTheme());
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [offlineMode, setOfflineMode] = useState<boolean>(() => loadOfflineModeFlag());
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -106,6 +112,7 @@ export function App() {
     Array<{ name: string; qty1: number; qty2: number }>
   >(() => loadLegacyLocalEntries());
 
+  const [autoSyncedCount, setAutoSyncedCount] = useState<number>(0);
   const metaSaveTimerRef = useRef<number | null>(null);
   const selectedDateRef = useRef<string>(selectedDate);
   selectedDateRef.current = selectedDate;
@@ -114,6 +121,7 @@ export function App() {
   const allEntriesRef = useRef<LedgerEntry[]>(allEntries);
   allEntriesRef.current = allEntries;
   const pendingSheetCreateRef = useRef<Map<string, Promise<string | null>>>(new Map());
+  const syncingOfflineRef = useRef<boolean>(false);
   const t = TRANSLATIONS[lang];
 
   const isUsingOffline = !user && offlineMode;
@@ -148,15 +156,22 @@ export function App() {
       if (nextUser) {
         setOfflineMode(false);
         setOfflineModeFlag(false);
-      } else if (!loadOfflineModeFlag()) {
-        setSheets([]);
-        setWorkers([]);
-        setAllEntries([]);
-        setActiveSheetId(null);
-        setSelectedWorkerKey(null);
-        setSelectedDate(getTodayIsoDate());
-        setSheetsLoading(false);
-        setEntriesLoading(false);
+        void checkIsUserAdmin(nextUser).then((flag) => {
+          setIsAdmin(flag);
+        });
+      } else {
+        setIsAdmin(false);
+        if (!loadOfflineModeFlag()) {
+          setSheets([]);
+          setWorkers([]);
+          setAllEntries([]);
+          setActiveSheetId(null);
+          setSelectedWorkerKey(null);
+          setWorkspaceTab('chart');
+          setSelectedDate(getTodayIsoDate());
+          setSheetsLoading(false);
+          setEntriesLoading(false);
+        }
       }
     });
     return unsubscribe;
@@ -252,6 +267,56 @@ export function App() {
       unsubSheets();
       unsubWorkers();
       unsubEntries();
+    };
+  }, [authReady, user]);
+
+  // Auto-sync any pending offline data + Firestore queue whenever online & signed in
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const uid = user.uid;
+    let cancelled = false;
+
+    const runAutoSync = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+      await flushFirestoreNetwork();
+      if (cancelled || syncingOfflineRef.current) return;
+
+      const offlineData = loadOfflineWorkspace();
+      if (
+        offlineData.sheets.length === 0 &&
+        offlineData.workers.length === 0 &&
+        offlineData.entries.length === 0
+      ) {
+        return;
+      }
+
+      syncingOfflineRef.current = true;
+      try {
+        const syncedSheets = await syncOfflineWorkspaceToFirestore({
+          uid,
+          sheets: offlineData.sheets,
+          workers: offlineData.workers,
+          entries: offlineData.entries,
+        });
+        clearOfflineWorkspace();
+        if (!cancelled && syncedSheets > 0) {
+          setAutoSyncedCount((prev) => prev + syncedSheets);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setSyncError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        syncingOfflineRef.current = false;
+      }
+    };
+
+    void runAutoSync();
+    window.addEventListener('online', runAutoSync);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', runAutoSync);
     };
   }, [authReady, user]);
 
@@ -928,9 +993,57 @@ export function App() {
       window.clearTimeout(metaSaveTimerRef.current);
       metaSaveTimerRef.current = null;
     }
+    setIsAdmin(false);
+    setWorkspaceTab('chart');
     signOutUser().catch((err) => {
       setSyncError(err instanceof Error ? err.message : String(err));
     });
+  };
+
+  const handleRestoreBackup = async (backup: OfflineWorkspaceData) => {
+    setSyncError(null);
+    if (isUsingOffline) {
+      const current = loadOfflineWorkspace();
+      const sheetIds = new Set(current.sheets.map((s) => s.id));
+      const mergedSheets = [
+        ...current.sheets,
+        ...backup.sheets.filter((s) => !sheetIds.has(s.id)),
+      ];
+      const entryIds = new Set(current.entries.map((e) => e.id));
+      const mergedEntries = [
+        ...current.entries,
+        ...backup.entries.filter((e) => !entryIds.has(e.id)),
+      ];
+      const workerMap = new Map(current.workers.map((w) => [w.workerKey, w]));
+      for (const w of backup.workers) {
+        if (!workerMap.has(w.workerKey)) {
+          workerMap.set(w.workerKey, w);
+        }
+      }
+      const next: OfflineWorkspaceData = {
+        sheets: mergedSheets,
+        workers: Array.from(workerMap.values()),
+        entries: mergedEntries,
+      };
+      saveOfflineWorkspace(next);
+      applyOfflineData(next);
+      return;
+    }
+
+    if (!user) return;
+    try {
+      const synced = await syncOfflineWorkspaceToFirestore({
+        uid: user.uid,
+        sheets: backup.sheets,
+        workers: backup.workers,
+        entries: backup.entries,
+      });
+      if (synced > 0) {
+        setAutoSyncedCount((prev) => prev + synced);
+      }
+    } catch (err) {
+      setSyncError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   if (!authReady) {
@@ -961,9 +1074,12 @@ export function App() {
       {/* Compact Mobile App Top Bar */}
       <header className="no-print sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
-          <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-            {t.brandTitle}
-          </span>
+          <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+            <BrandMark size="sm" alt={t.brandTitle} />
+            <span className="font-display text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
+              {t.brandTitle}
+            </span>
+          </div>
 
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
@@ -1013,6 +1129,27 @@ export function App() {
                 {t.dismissImport}
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Auto Cloud Sync Confirmation */}
+        {autoSyncedCount > 0 && (
+          <div
+            role="status"
+            className="no-print bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-900/70 rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-emerald-900 dark:text-emerald-200"
+          >
+            <span>
+              {lang === 'bn'
+                ? `অফলাইনে সংরক্ষিত ${autoSyncedCount}টি শিট স্বয়ংক্রিয়ভাবে ফায়ারবেস ক্লাউডে সিঙ্ক হয়েছে।`
+                : `${autoSyncedCount} offline ${autoSyncedCount === 1 ? 'sheet' : 'sheets'} automatically synced to Firebase Cloud.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAutoSyncedCount(0)}
+              className="px-2.5 py-1 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 text-emerald-800 dark:text-emerald-200 font-medium shrink-0 cursor-pointer"
+            >
+              OK
+            </button>
           </div>
         )}
 
@@ -1144,17 +1281,43 @@ export function App() {
           )
         )}
 
+        {workspaceTab === 'admin' && (
+          <AdminPanelView
+            user={user}
+            isAdmin={isAdmin}
+            offlineMode={isUsingOffline}
+            lang={lang}
+            localSheets={sheets}
+            localWorkers={workers}
+            localEntries={allEntries}
+            onOpenLocalSheet={(sheetId) => {
+              const target = sheets.find((s) => s.id === sheetId);
+              if (target) {
+                setSelectedDate(target.sheetDate);
+              }
+              setActiveSheetId(sheetId);
+              setSearchQuery('');
+              setWorkspaceTab('chart');
+            }}
+            t={t}
+          />
+        )}
+
         {workspaceTab === 'settings' && (
           <SettingsView
             user={user}
+            isAdmin={isAdmin}
             offlineMode={isUsingOffline}
             lang={lang}
             theme={theme}
             sheets={sheets}
+            workers={workers}
+            entries={allEntries}
             onLangChange={setLang}
             onThemeChange={setTheme}
             onSignOut={handleSignOut}
             onSwitchToGoogle={handleSwitchToGoogle}
+            onRestoreBackup={handleRestoreBackup}
             t={t}
           />
         )}

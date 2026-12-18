@@ -1,11 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="108" fill="#0F172A" />
-  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1E293B" stroke-width="4" />
-  <!-- Brick Tally Grid -->
-  <rect x="96" y="132" width="148" height="64" rx="12" fill="#D97706" />
-  <rect x="268" y="132" width="148" height="64" rx="12" fill="#F59E0B" />
-  <rect x="96" y="220" width="96" height="64" rx="12" fill="#10B981" />
-  <rect x="212" y="220" width="204" height="64" rx="12" fill="#059669" />
-  <rect x="96" y="308" width="188" height="64" rx="12" fill="#E2E8F0" />
-  <rect x="304" y="308" width="112" height="64" rx="12" fill="#10B981" />
+  <!-- Ledger Book Frame -->
+  <path
+    d="M116 140h112v22H134v216h112l10 14 10-14h112V162h-94v-22h112v260H276l-20 20-20-20H116V140z"
+    fill="#F59E0B"
+  />
+  <!-- Kiln Chimney & Smoke -->
+  <path d="M236 106h40l8 74h-56l8-74z" fill="#F59E0B" />
+  <path
+    d="M254 90c6-14 22-12 32-24 2 10-10 22-24 26-4 1-7 4-8 8z"
+    fill="#F59E0B"
+  />
+  <!-- Stacked Bricks -->
+  <rect x="210" y="190" width="92" height="40" rx="4" fill="#EA580C" />
+  <rect x="156" y="242" width="94" height="40" rx="4" fill="#F59E0B" />
+  <rect x="262" y="242" width="94" height="40" rx="4" fill="#EA580C" />
+  <rect x="156" y="294" width="52" height="40" rx="4" fill="#EA580C" />
+  <rect x="220" y="294" width="76" height="40" rx="4" fill="#F59E0B" />
+  <rect x="308" y="294" width="48" height="40" rx="4" fill="#F59E0B" />
+  <rect x="156" y="346" width="94" height="36" rx="4" fill="#F59E0B" />
+  <rect x="262" y="346" width="72" height="36" rx="4" fill="#EA580C" />
+  <!-- Tally Checkmark -->
+  <path
+    d="M306 318l30 30 74-78 22 21-96 101-52-52z"
+    fill="#10B981"
+    stroke="#0F172A"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
 </svg>
