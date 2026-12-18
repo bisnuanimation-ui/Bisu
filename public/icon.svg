@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="108" fill="#0F172A" />
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#1E293B" stroke-width="4" />
+  <!-- Brick Tally Grid -->
+  <rect x="96" y="132" width="148" height="64" rx="12" fill="#D97706" />
+  <rect x="268" y="132" width="148" height="64" rx="12" fill="#F59E0B" />
+  <rect x="96" y="220" width="96" height="64" rx="12" fill="#10B981" />
+  <rect x="212" y="220" width="204" height="64" rx="12" fill="#059669" />
+  <rect x="96" y="308" width="188" height="64" rx="12" fill="#E2E8F0" />
+  <rect x="304" y="308" width="112" height="64" rx="12" fill="#10B981" />
+</svg>
